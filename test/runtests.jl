@@ -202,6 +202,59 @@ end
     @test fillavailable!(stream) == 0 && isempty(peekavailable(stream))
     close(stream)
 
+    # `skip` consumes buffered bytes as `consume!` does.
+    stream = NoopStream(IOBuffer("foobar"); bufsize = 2)
+    skip(stream, 3)
+    while fillavailable!(stream) > 0 end
+    @test peekavailable(stream) == b"bar" && position(stream) == 3
+    close(stream)
+
+    # Filling keeps marked bytes, so `reset` returns to the mark after consuming past it.
+    stream = NoopStream(IOBuffer("foobar"); bufsize = 2)
+    read(stream, UInt8)
+    @test mark(stream) == 1
+    while fillavailable!(stream) > 0 end
+    consume!(stream, 3)
+    @test position(stream) == 4
+    @test reset(stream) == 1
+    @test read(stream, String) == "oobar"
+    close(stream)
+
+    # `seekstart` discards the buffered bytes, which are filled again from the start.
+    stream = NoopStream(IOBuffer("foobar"); bufsize = 2)
+    while fillavailable!(stream) > 0 end
+    consume!(stream, 4)
+    seekstart(stream)
+    @test isempty(peekavailable(stream)) && position(stream) == 0
+    while fillavailable!(stream) > 0 end
+    @test peekavailable(stream) == b"foobar"
+    close(stream)
+
+    # A noop stream shares the buffer of the codec stream it wraps, and the two agree on the position.
+    inner = TranscodingStream(QuadrupleCodec(), IOBuffer("a\nb"); bufsize = 3)
+    outer = NoopStream(inner; bufsize = 3)
+    @test TranscodingStreams.has_sharedbuf(outer)
+    @test fillavailable!(outer) > 0
+    @test peekavailable(outer) == peekavailable(inner)
+    consume!(outer, 2)
+    @test position(outer) == position(inner) == 2
+    @test read_lines_in_place(outer) == ["aa", "", "", "", "bbbb"]
+    close(outer)
+
+    # A stream that is writing, closed or failed can't be read from in place.
+    writing = NoopStream(IOBuffer())
+    write(writing, "abc")
+    @test_throws ArgumentError peekavailable(writing)
+    @test_throws ArgumentError fillavailable!(writing)
+    close(writing)
+    @test_throws ArgumentError peekavailable(writing)
+    @test_throws ArgumentError fillavailable!(writing)
+    @test_throws ArgumentError consume!(NoopStream(IOBuffer("abc")), 0)
+    failed = TranscodingStream(DoubleFrameDecoder(), IOBuffer("not a frame"))
+    @test_throws ErrorException fillavailable!(failed)
+    @test_throws ArgumentError peekavailable(failed)
+    @test_throws ArgumentError fillavailable!(failed)
+
     # A codec stops at its end, after which nothing is filled.
     stream = TranscodingStream(QuadrupleCodec(), IOBuffer("ab"); stop_on_end = true)
     while fillavailable!(stream) > 0 end

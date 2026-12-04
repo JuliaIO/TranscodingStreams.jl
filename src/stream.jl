@@ -467,6 +467,9 @@ The view is valid until the next operation on `stream`, and must not be mutated.
 To consume `n` of them, call [`TranscodingStreams.consume!`](@ref), and to buffer more, [`TranscodingStreams.fillavailable!`](@ref).
 Together, these let a parser read the decoded bytes where the codec wrote them, rather than copying them out first.
 
+It puts an idle stream in read mode, as `bytesavailable` does, and reads nothing.
+It throws an `ArgumentError` if `stream` is writing, closed, or has failed.
+
 # Examples
 ```jldoctest
 julia> using TranscodingStreams
@@ -499,6 +502,10 @@ Read and transcode more of `stream`, appending at least one byte to the bytes th
 The bytes already buffered are kept, at the start of the new view, so a parser that needs more bytes to finish a record keeps the bytes it has read.
 The buffer grows when they fill it, so it can hold a record of any length.
 It may move the buffered bytes, invalidating views from before the call.
+Marked bytes are kept, so `reset` still returns to the mark.
+
+It returns zero for a stream that stopped at the end of its data.
+It throws an `ArgumentError` if `stream` is writing, closed, or has failed, and otherwise throws what reading would: the error of the codec, which leaves `stream` failed, or of the underlying stream.
 """
 function fillavailable!(stream::TranscodingStream)::Int
     ready_to_read!(stream)
@@ -517,7 +524,8 @@ end
 
 Consume the first `n` bytes that [`TranscodingStreams.peekavailable`](@ref) returns, as reading them would, without copying them or doing any I/O.
 
-`n` must be at most `bytesavailable(stream)`; to read past the buffered bytes, use `skip`.
+It throws an `ArgumentError` if `n` is negative or more than `bytesavailable(stream)`, or if `stream` isn't reading, such as a stream from which nothing has been read yet: call [`TranscodingStreams.peekavailable`](@ref) first.
+To read past the buffered bytes, use `skip`.
 """
 @inline function consume!(stream::TranscodingStream, n::Integer)::Nothing
     buffer1 = stream.buffer1
