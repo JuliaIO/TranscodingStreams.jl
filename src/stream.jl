@@ -417,9 +417,8 @@ function Base.bytesavailable(stream::TranscodingStream)
 end
 
 function Base.readavailable(stream::TranscodingStream)
-    n = bytesavailable(stream)
-    data = Vector{UInt8}(undef, n)
-    GC.@preserve data unsafe_read(stream, pointer(data), n)
+    data = copy(peekavailable(stream))
+    consume!(stream, length(data))
     return data
 end
 

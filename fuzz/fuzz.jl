@@ -79,6 +79,19 @@ read_methods = Data.SampledFrom([
     function read_by_readavailable(io)
         readavailable(io)
     end,
+    function read_by_fillavailable(io)
+        io isa TranscodingStream || return readavailable(io)
+        TranscodingStreams.fillavailable!(io)
+        readavailable(io)
+    end,
+    function read_by_consume_part(io)
+        io isa TranscodingStream || return readavailable(io)
+        available = TranscodingStreams.peekavailable(io)
+        n = cld(length(available), 2)
+        data = available[1:n]
+        TranscodingStreams.consume!(io, n)
+        data
+    end,
     function read_by_readbytes1(io)
         ret = zeros(UInt8, 10000)
         n = readbytes!(io, ret)
@@ -137,6 +150,19 @@ end
         read(stream) == data || return false
         is_stats_consistent(stream) || return false
         eof(stream)
+    end
+    @check function read_marked_buffer(
+            kws=read_codecs_kws,
+            data=datas,
+        )
+        stream = wrap_stream(kws, IOBuffer(data))
+        stream isa TranscodingStream || return true
+        mark(stream)
+        while TranscodingStreams.fillavailable!(stream) > 0 end
+        buffered = copy(TranscodingStreams.peekavailable(stream))
+        TranscodingStreams.consume!(stream, length(buffered))
+        reset(stream)
+        buffered == data && read(stream) == data
     end
     @check function read_data_methods(
             kws=read_codecs_kws,
