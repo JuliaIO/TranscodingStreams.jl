@@ -165,8 +165,8 @@ end
 # Base IO Functions
 # -----------------
 
-function Base.open(f::Function, ::Type{T}, args...) where T<:TranscodingStream
-    stream = T(open(args...))
+function Base.open(f::Function, ::Type{T}, args...; kwargs...) where T<:TranscodingStream
+    stream = T(open(args...; kwargs...))
     try
         f(stream)
     finally
